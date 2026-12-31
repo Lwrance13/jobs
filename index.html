@@ -22,29 +22,38 @@
   <h1 style="font-size:20px;margin:0">AI Job Search</h1>
   <div class="spin" id="spin"></div>
   <p id="msg">Menghubungkan ke server…</p>
-  <a class="btn" id="go" href="#" style="display:none">Buka web</a>
+  <a class="btn" id="go" href="#" style="display:none">Buka web sekarang</a>
 </div>
 <script>
 // The server writes its current address into url.json whenever its tunnel restarts (web/scripts/publish-url.sh).
-(async () => {
-  const msg = document.getElementById("msg"), go = document.getElementById("go"), spin = document.getElementById("spin");
+// Before forwarding, check /api/health; while the server is down, retry automatically and forward as soon as it is up.
+const msg = document.getElementById("msg"), go = document.getElementById("go"), spin = document.getElementById("spin");
+const EVERY = 20;
+let tries = 0;
+async function check() {
+  tries++;
+  let url = null;
   try {
-    const r = await fetch("url.json?t=" + Date.now(), { cache: "no-store" });
-    const j = await r.json();
-    if (!/^https:\/\/[a-z0-9.-]+$/i.test(j.url)) throw new Error("bad url");
-    go.href = j.url + "/login";
-    go.style.display = "inline-block";
-    msg.textContent = "Membuka web…";
-    location.replace(j.url + "/login");
-    setTimeout(() => {
-      spin.style.display = "none";
-      msg.innerHTML = "Kalau web tidak terbuka, server mungkin sedang memulai ulang. Tunggu 1–2 menit lalu buka link ini lagi.<br><small>Diperbarui " + new Date(j.updated).toLocaleString("id-ID") + "</small>";
-    }, 6000);
-  } catch {
-    spin.style.display = "none";
-    msg.textContent = "Alamat server belum tersedia. Coba lagi beberapa menit lagi.";
+    const j = await (await fetch("url.json?t=" + Date.now(), { cache: "no-store" })).json();
+    if (/^https:\/\/[a-z0-9.-]+$/i.test(j.url)) url = j.url;
+  } catch {}
+  if (url) {
+    go.href = url + "/login"; go.style.display = "inline-block";
+    try {
+      const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 10000);
+      const r = await fetch(url + "/api/health?t=" + Date.now(), { headers: { "ngrok-skip-browser-warning": "1" }, cache: "no-store", signal: ctl.signal });
+      clearTimeout(t);
+      if (r.ok && (await r.json()).ok) { msg.textContent = "Server aktif. Membuka web…"; location.replace(url + "/login"); return; }
+    } catch {}
   }
-})();
+  let left = EVERY;
+  const tick = () => {
+    msg.innerHTML = "Server sedang mati atau memulai ulang.<br>Mencoba lagi otomatis dalam <b>" + left + " detik</b> (percobaan ke-" + tries + ").<br><small>Biarkan halaman ini terbuka; web akan terbuka sendiri begitu server hidup.</small>";
+    if (left-- <= 0) { msg.textContent = "Mengecek server…"; check(); } else setTimeout(tick, 1000);
+  };
+  tick();
+}
+check();
 </script>
 </body>
 </html>
