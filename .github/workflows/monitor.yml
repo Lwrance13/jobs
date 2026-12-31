@@ -6,6 +6,10 @@ on:
   schedule:
     - cron: "*/10 * * * *"
   workflow_dispatch:
+    inputs:
+      test_url:
+        description: "Alamat lain untuk uji (kosong = url.json)"
+        required: false
 permissions:
   issues: write
   contents: read
@@ -20,7 +24,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          URL=$(jq -r .url url.json)
+          URL="${{ inputs.test_url }}"; [ -n "$URL" ] || URL=$(jq -r .url url.json)
           up() { curl -fsS -m 20 -H "ngrok-skip-browser-warning: 1" "$URL/api/health" | grep -q '"ok":true'; }
           if up || { sleep 60; up; }; then state=up; else state=down; fi
           echo "$URL: $state"
