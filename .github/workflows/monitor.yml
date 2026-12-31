@@ -1,0 +1,41 @@
+# Uptime monitor for the web app, running on GitHub (works while the laptop and the Devbox are off).
+# Every 10 minutes: check <url.json>/api/health. When the web is down twice in a row, open an issue
+# (GitHub emails the repo owner); when it is back, comment and close it.
+name: Pantau web
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+permissions:
+  issues: write
+  contents: read
+concurrency: monitor
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cek server
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          URL=$(jq -r .url url.json)
+          up() { curl -fsS -m 20 -H "ngrok-skip-browser-warning: 1" "$URL/api/health" | grep -q '"ok":true'; }
+          if up || { sleep 60; up; }; then state=up; else state=down; fi
+          echo "$URL: $state"
+          open=$(gh issue list --state open --label web-mati --json number --jq '.[0].number // empty')
+          if [ "$state" = down ] && [ -z "$open" ]; then
+            gh label create web-mati --color d73a4a --force >/dev/null
+            gh issue create --label web-mati --title "🔴 Web AI Job Search mati ($(TZ=Asia/Makassar date '+%d %b %H:%M') WITA)" --body "Server tidak menjawab di $URL/api/health.
+
+          Pengunjung link tetap https://lwrance13.github.io/jobs/ otomatis menunggu dan masuk sendiri begitu web hidup lagi.
+
+          Cara menyalakan lagi:
+          - **Web Saya aktif?** ComputeHub → Web Saya → lihat status dan log, tekan Deploy/Restart bila berhenti.
+          - **Masih di Devbox?** ComputeHub → Devbox → nyalakan, lalu buka terminal sekali; web dan tunnel menyala otomatis (autostart).
+
+          Issue ini ditutup otomatis saat web kembali aktif."
+          elif [ "$state" = up ] && [ -n "$open" ]; then
+            gh issue close "$open" --comment "🟢 Web aktif kembali ($(TZ=Asia/Makassar date '+%d %b %H:%M') WITA)."
+          fi
